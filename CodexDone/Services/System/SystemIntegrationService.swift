@@ -226,14 +226,19 @@ final class SystemIntegrationService {
   func captureTerminalSession(
     for event: DesktopCompletionHookEvent,
     target: CodexReturnTarget?,
+    previousTerminalSessionID: String? = nil,
     readSessionID: () async -> String? = SystemIntegrationService.currentTerminalSessionID
   ) async -> DesktopCompletionHookEvent {
     guard event.eventName == .userPromptSubmit,
       event.terminalSessionID == nil,
-      target?.bundleIdentifier == "com.googlecode.iterm2"
+      target?.bundleIdentifier != Self.codexBundleIdentifier
     else { return event }
     var captured = event
-    captured.terminalSessionID = HookPayloadSanitizer.normalizedTerminalSessionID(await readSessionID())
+    let currentID = target?.bundleIdentifier == "com.googlecode.iterm2"
+      ? await readSessionID() : nil
+    // A missed focus snapshot must not erase this conversation's known terminal.
+    captured.terminalSessionID = HookPayloadSanitizer.normalizedTerminalSessionID(currentID)
+      ?? previousTerminalSessionID
     return captured
   }
 

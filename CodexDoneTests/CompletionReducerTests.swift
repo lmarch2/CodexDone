@@ -57,13 +57,55 @@ struct CompletionReducerTests {
     #expect(denied == prompt)
   }
 
-  @Test("会话转到桌面后清除上一轮终端标识")
-  func desktopPromptClearsPreviousTerminalIdentity() {
+  @Test("提交时漏读窗口沿用同一会话的终端并随完成消息持久化",
+    arguments: [nil, "com.apple.finder", "com.googlecode.iterm2"] as [String?]) @MainActor
+  func missedCapturePreservesPreviousTerminalIdentity(bundleID: String?) async throws {
+    let terminalID = "12345678-1234-1234-1234-123456789ABC"
+    var prompt = makeEvent(.userPromptSubmit, turnID: "turn-1")
+    prompt.terminalSessionID = terminalID
+    let previous = CompletionReducer.reduce(session: nil, event: prompt).0
+    var readCount = 0
+    let captured = await SystemIntegrationService().captureTerminalSession(
+      for: makeEvent(.userPromptSubmit, turnID: "turn-2"),
+      target: bundleID.map { CodexReturnTarget(processIdentifier: 200, bundleIdentifier: $0) },
+      previousTerminalSessionID: previous.terminalSessionID,
+      readSessionID: { readCount += 1; return nil }
+    )
+    #expect(readCount == (bundleID == "com.googlecode.iterm2" ? 1 : 0))
+    let running = CompletionReducer.reduce(session: previous, event: captured).0
+    let stop = makeEvent(.stop, turnID: "turn-2")
+    let pending = CompletionReducer.reduce(session: running, event: stop).0
+    let result = try #require(CompletionReducer.finalize(session: pending, eventID: stop.eventID,
+      completedAt: .now, suppressAlert: false))
+    let restored = try JSONDecoder().decode(ConversationCompletionRecord.self,
+      from: JSONEncoder().encode(result.1))
+    #expect(restored.terminalSessionID == terminalID)
+  }
+
+  @Test("新捕获的终端替换上一轮位置") @MainActor
+  func newTerminalCaptureReplacesPreviousIdentity() async {
+    let newID = "ABCDEFAB-1234-1234-1234-123456789ABC"
+    let captured = await SystemIntegrationService().captureTerminalSession(
+      for: makeEvent(.userPromptSubmit, turnID: "new-terminal-turn"),
+      target: CodexReturnTarget(processIdentifier: 200, bundleIdentifier: "com.googlecode.iterm2"),
+      previousTerminalSessionID: "12345678-1234-1234-1234-123456789ABC",
+      readSessionID: { newID }
+    )
+    #expect(captured.terminalSessionID == newID)
+  }
+
+  @Test("会话转到桌面后清除上一轮终端标识") @MainActor
+  func desktopPromptClearsPreviousTerminalIdentity() async {
     var prompt = makeEvent(.userPromptSubmit, turnID: "terminal-turn")
     prompt.terminalSessionID = "12345678-1234-1234-1234-123456789ABC"
     let terminal = CompletionReducer.reduce(session: nil, event: prompt).0
-    let desktop = CompletionReducer.reduce(session: terminal,
-      event: makeEvent(.userPromptSubmit, turnID: "desktop-turn")).0
+    let captured = await SystemIntegrationService().captureTerminalSession(
+      for: makeEvent(.userPromptSubmit, turnID: "desktop-turn"),
+      target: CodexReturnTarget(processIdentifier: 201, bundleIdentifier: "com.openai.codex"),
+      previousTerminalSessionID: terminal.terminalSessionID,
+      readSessionID: { Issue.record("Desktop prompts must not query iTerm2"); return nil }
+    )
+    let desktop = CompletionReducer.reduce(session: terminal, event: captured).0
     #expect(desktop.terminalSessionID == nil)
     let stopped = CompletionReducer.reduce(session: desktop,
       event: makeEvent(.stop, turnID: "desktop-turn")).0

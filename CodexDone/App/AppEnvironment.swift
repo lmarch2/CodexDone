@@ -1004,7 +1004,10 @@ final class AppEnvironment {
       capturesReturnTarget
       ? returnTarget(for: event, maximumAge: 3)
       : nil
-    let event = await systemIntegrationService.captureTerminalSession(for: event, target: target)
+    let event = await systemIntegrationService.captureTerminalSession(
+      for: event, target: target,
+      previousTerminalSessionID: completionStore.sessions[event.sessionID]?.terminalSessionID
+    )
     let didPersist = await completionStore.handlePersisting(
       event,
       deliveryMode: deliveryMode,
@@ -1020,7 +1023,10 @@ final class AppEnvironment {
   private func consumeSocketEvent(_ event: DesktopCompletionHookEvent) async -> Bool {
     AppLog.hooks.notice("A live Desktop hook event was received")
     let target = returnTarget(for: event)
-    let event = await systemIntegrationService.captureTerminalSession(for: event, target: target)
+    let event = await systemIntegrationService.captureTerminalSession(
+      for: event, target: target,
+      previousTerminalSessionID: completionStore.sessions[event.sessionID]?.terminalSessionID
+    )
     let didPersist = await completionStore.handlePersisting(
       event,
       deliveryMode: .live,
