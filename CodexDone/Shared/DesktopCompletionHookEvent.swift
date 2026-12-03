@@ -1,7 +1,9 @@
 import Foundation
 
 enum AgentSource: String, CaseIterable, Identifiable, Sendable {
-  case codex, claude, pi
+  case codex, claude, pi, agy
+
+  static let additionalAgents = allCases.filter { $0 != .codex }
 
   var id: String { rawValue }
   var title: String {
@@ -9,6 +11,7 @@ enum AgentSource: String, CaseIterable, Identifiable, Sendable {
     case .codex: "Codex"
     case .claude: "Claude Code"
     case .pi: "Pi Agent"
+    case .agy: "Antigravity CLI (agy)"
     }
   }
   var symbol: String {
@@ -16,6 +19,7 @@ enum AgentSource: String, CaseIterable, Identifiable, Sendable {
     case .codex: "terminal"
     case .claude: "sparkle"
     case .pi: "circle.hexagongrid"
+    case .agy: "arrow.up.circle"
     }
   }
 
@@ -25,9 +29,7 @@ enum AgentSource: String, CaseIterable, Identifiable, Sendable {
   }
 
   static func forSession(_ id: String) -> Self {
-    if id.hasPrefix("claude:") { return .claude }
-    if id.hasPrefix("pi:") { return .pi }
-    return .codex
+    additionalAgents.first { id.hasPrefix($0.rawValue + ":") } ?? .codex
   }
 }
 

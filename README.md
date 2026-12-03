@@ -12,7 +12,7 @@
   <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-CodexDone connects to Codex Desktop/CLI, Claude Code, and Pi Agent, and keeps finished turns ready for review in the menu bar.
+CodexDone connects to Codex Desktop/CLI, Claude Code, Pi Agent, and Antigravity CLI (`agy`), and keeps finished turns ready for review in the menu bar.
 
 Check your phone, grab a drink, or work on something else—there is no need to keep switching back to see whether Codex has stopped. CodexDone will let you know when it is time to return.
 
@@ -47,7 +47,7 @@ Check your phone, grab a drink, or work on something else—there is no need to 
 ## Environment
 
 - Currently developed and tested on macOS 27
-- Codex Desktop/CLI with Hooks support, Claude Code, or Pi Agent 1.5.2+
+- Codex Desktop/CLI with Hooks support, Claude Code, Pi Agent 1.5.2+, or Antigravity CLI with Hooks support
 - Node.js 22.13+ for Pi extension development checks
 - Xcode 27 when building from source
 
@@ -70,6 +70,7 @@ In **Settings → General → Connected agents**, connect each tool you use:
 - **Codex:** install Hooks, then trust and enable `UserPromptSubmit` and `Stop` as described above.
 - **Claude Code:** connect to merge those events into `~/.claude/settings.json`, preserving existing settings and hooks. Restart the Claude Code session.
 - **Pi Agent:** connect to install `~/.pi/agent/extensions/codexdone.ts`, then run `/reload`. The extension alerts on `agent_settled`, after automatic retries and queued work finish.
+- **Antigravity CLI (`agy`)** — connect to add hooks to `~/.gemini/config/hooks.json`, then start a new session. CodexDone shows the prompt title when the main conversation finishes and background work is idle. The Stop event has no reply preview.
 
 Click a completed message to select its original **iTerm2 window, tab, and split pane**. This uses `ITERM_SESSION_ID` inherited by the local agent process. For Codex CLI using a shared background server, CodexDone captures the active iTerm2 pane when you submit a prompt. It remembers the terminal for three seconds after you switch to another app so a delayed hook can still locate it; a foreground Codex Desktop window takes priority. Allow CodexDone to control iTerm2 when macOS asks. Existing records without a terminal ID cannot locate a terminal session; start a new turn after updating. Missing targets show an error instead of opening the desktop app. SSH and tmux pane routing are not included.
 

@@ -360,7 +360,7 @@ private struct GeneralSettingsView: View {
           }
           .accessibilityIdentifier("settings-hook-enablement-guide")
         }
-        ForEach([AgentSource.claude, .pi]) { source in
+        ForEach(AgentSource.additionalAgents) { source in
           connectionRow(source)
         }
         if let message = environment.hookOperationMessage {

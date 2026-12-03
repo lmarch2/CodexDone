@@ -7,18 +7,42 @@ struct HookPayloadSanitizerTests {
   @Test("不同 Agent 的同名会话独立，终端标识可持久化")
   func agentNamespacesAndTerminalIdentity() throws {
     let payload = Data(#"{"hook_event_name":"UserPromptSubmit","session_id":"shared","prompt":"Fix tests"}"#.utf8)
+    let agyPayload = Data(#"{"hookEventName":"PreInvocation","invocationNum":0,"conversationId":"shared","lastUserInput":"Fix tests"}"#.utf8)
     let terminalID = "12345678-1234-1234-1234-123456789ABC"
     let events = try AgentSource.allCases.map { source in
-      try HookPayloadSanitizer.event(from: payload, source: source,
+      try HookPayloadSanitizer.event(from: source == .agy ? agyPayload : payload, source: source,
         terminalSessionID: "w1t2p0:" + terminalID, receivedAt: Date(timeIntervalSince1970: 100))
     }
-    #expect(Set(events.map(\.sessionID)).count == 3)
-    #expect(Set(events.map(\.eventID)).count == 3)
+    #expect(Set(events.map(\.sessionID)).count == AgentSource.allCases.count)
+    #expect(Set(events.map(\.eventID)).count == AgentSource.allCases.count)
     #expect(events.map(\.source) == AgentSource.allCases)
     #expect(events.allSatisfy { $0.terminalSessionID == terminalID })
     let restored = try JSONDecoder().decode(DesktopCompletionHookEvent.self, from: JSONEncoder().encode(events[1]))
     #expect(restored == events[1])
     #expect(HookPayloadSanitizer.normalizedTerminalSessionID("invalid\";activate") == nil)
+  }
+
+  @Test("agy 仅跟踪主会话首个调用和完全空闲的 Stop")
+  func agyTurnLifecycle() throws {
+    func event(_ fields: [String: Any]) throws -> DesktopCompletionHookEvent {
+      var payload: [String: Any] = [
+        "conversationId": "root", "rootConversationId": "root", "cwd": "/tmp/Project",
+        "lastUserInput": "Fix tests", "hookEventName": "PreInvocation", "invocationNum": 0,
+      ]
+      payload.merge(fields) { _, new in new }
+      return try HookPayloadSanitizer.event(from: JSONSerialization.data(withJSONObject: payload), source: .agy)
+    }
+    let prompt = try event([:])
+    #expect(prompt.conversationTitle == "Fix tests")
+    #expect(prompt.workingDirectory == "/tmp/Project")
+    #expect(throws: HookPayloadSanitizationError.unsupportedEvent) { try event(["invocationNum": 1]) }
+    #expect(throws: HookPayloadSanitizationError.unsupportedEvent) { try event(["conversationId": "child"]) }
+    #expect(throws: HookPayloadSanitizationError.unsupportedEvent) {
+      try event(["hookEventName": "Stop", "fullyIdle": false])
+    }
+    let stop = try event(["hookEventName": "Stop", "fullyIdle": true])
+    #expect(stop.eventName == .stop)
+    #expect(stop.sessionID == prompt.sessionID)
   }
 
   @Test("只传递有界派生内容且事件 ID 对同一 Hook 稳定")

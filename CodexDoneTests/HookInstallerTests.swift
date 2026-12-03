@@ -25,6 +25,33 @@ struct HookInstallerTests {
     #expect(restored == expected)
   }
 
+  @Test("agy 安装原生 Hooks，移除时保留用户配置和共享 Bridge")
+  func agyInstallationPreservesOtherHooks() async throws {
+    let root = try makeRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let hooks = root.appendingPathComponent("hooks.json")
+    let original = #"{"audit":{"Stop":[{"command":"audit"}]}}"#
+    try original.write(to: hooks, atomically: true, encoding: .utf8)
+    let helper = root.appendingPathComponent("support/bridge")
+    let installer = HookInstaller(
+      source: .agy, hooksURL: hooks, helperURL: try makeHealthyHelper(in: root),
+      installedHelperURL: helper, receiptURL: root.appendingPathComponent("receipt.json")
+    )
+    #expect(try await installer.install().isInstalled)
+    #expect(try await installer.install().isInstalled)
+    let config = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: hooks)) as? [String: Any])
+    let group = try #require(config["com.dianstudios.codexdone"] as? [String: [[String: Any]]])
+    for name in ["PreInvocation", "Stop"] {
+      let handlers = try #require(group[name])
+      #expect(handlers.count == 1)
+      #expect(handlers.first?["command"] as? String == "'\(helper.path)' --source agy")
+    }
+    #expect(try await !installer.uninstall().isInstalled)
+    #expect(FileManager.default.isExecutableFile(atPath: helper.path))
+    let restored = try JSONSerialization.jsonObject(with: Data(contentsOf: hooks)) as? NSDictionary
+    #expect(restored == (try JSONSerialization.jsonObject(with: Data(original.utf8)) as? NSDictionary))
+  }
+
   @Test("Pi 扩展安装、更新检查与移除不影响其他扩展")
   func piExtensionInstallation() async throws {
     let root = try makeRoot()

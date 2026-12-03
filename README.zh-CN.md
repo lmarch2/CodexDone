@@ -12,7 +12,7 @@
   <a href="README.md">English</a> · <strong>简体中文</strong>
 </p>
 
-CodexDone 支持 Codex Desktop/CLI、Claude Code 和 Pi Agent，在菜单栏中集中显示待查看对话。
+CodexDone 支持 Codex Desktop/CLI、Claude Code、Pi Agent 和 Antigravity CLI（`agy`），在菜单栏中集中显示待查看对话。
 
 去看手机、喝杯水，或者忙点别的，不用再反复切回 Codex 看它停没停——本轮停止时，CodexDone 会提醒你回来查看。
 
@@ -47,7 +47,7 @@ CodexDone 支持 Codex Desktop/CLI、Claude Code 和 Pi Agent，在菜单栏中�
 ## 运行环境
 
 - 当前开发与测试环境：macOS 27
-- 支持 Hooks 的 Codex Desktop/CLI、Claude Code 或 Pi Agent 1.5.2+
+- 支持 Hooks 的 Codex Desktop/CLI、Claude Code、Pi Agent 1.5.2+ 或支持 Hooks 的 Antigravity CLI
 - 从源码构建时使用 Xcode 27
 
 ## 从源码运行
@@ -68,6 +68,7 @@ CodexDone 支持 Codex Desktop/CLI、Claude Code 和 Pi Agent，在菜单栏中�
 
 - **Claude Code**：将开始与停止事件合并到 `~/.claude/settings.json`，保留原有设置和 Hooks；连接后重新启动会话。
 - **Pi Agent 1.5.2+**：安装 `~/.pi/agent/extensions/codexdone.ts`，然后在 Pi 中执行 `/reload`。自动重试和排队任务全部结束后才提醒。
+- **Antigravity CLI（`agy`）**：点击连接，将 Hooks 写入 `~/.gemini/config/hooks.json`，然后新开会话。主会话结束且后台任务空闲时，提醒会显示本轮提问的标题。agy 的 Stop 事件不含回复预览。
 - **Codex Desktop/CLI**：沿用原有 Hooks 安装、信任和启用流程。
 
 点击完成消息，可选中对应的 **iTerm2 窗口、标签页和分屏**。本地 Agent 需继承 iTerm2 的 `ITERM_SESSION_ID`；首次跳转时允许 macOS 的自动化授权。旧记录没有终端标识，从新一轮消息开始支持定位。当前不包含 SSH 和 tmux 内部分屏定位。

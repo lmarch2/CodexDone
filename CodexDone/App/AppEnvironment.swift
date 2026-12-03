@@ -381,7 +381,7 @@ final class AppEnvironment {
     hookInstaller = HookInstaller(
       installedHelperURL: HookRuntimePaths.installedHookBridgeURL
     )
-    additionalHookInstallers = Dictionary(uniqueKeysWithValues: [AgentSource.claude, .pi].map {
+    additionalHookInstallers = Dictionary(uniqueKeysWithValues: AgentSource.additionalAgents.map {
       ($0, HookInstaller(source: $0, installedHelperURL: HookRuntimePaths.installedHookBridgeURL))
     })
     hookStatusService = CodexHookStatusService()

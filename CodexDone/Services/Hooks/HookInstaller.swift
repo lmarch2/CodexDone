@@ -97,6 +97,7 @@ actor HookInstaller {
     switch source {
     case .codex: path = ".codex/hooks.json"
     case .claude: path = ".claude/settings.json"
+    case .agy: path = ".gemini/config/hooks.json"
     case .pi: path = ".pi/agent/extensions/codexdone.ts"
     }
     self.hooksURL = hooksURL ?? home.appendingPathComponent(path)
@@ -108,6 +109,12 @@ actor HookInstaller {
     self.fileManager = fileManager
   }
 
+  private var hookGroupKey: String { source == .agy ? "com.dianstudios.codexdone" : "hooks" }
+
+  private var requiredEventNames: [String] {
+    source == .agy ? ["PreInvocation", "Stop"] : DesktopHookEventName.allCases.map(\.rawValue)
+  }
+
   func inspect() -> HookInstallationInspection {
     if source == .pi { return inspectPi() }
     let bundledHelperIsExecutable = fileManager.isExecutableFile(
@@ -116,22 +123,19 @@ actor HookInstaller {
     let commands = ownedCommands()
     let preferredCommand = handlerCommand(for: installedHelperURL)
     let configurationModifiedAt = hooksConfigurationModificationDate()
-    guard
-      let root = try? readRoot(),
-      let hooks = root["hooks"] as? [String: Any]
-    else {
+    let root = try? readRoot()
+    guard let hooks = root?[hookGroupKey] as? [String: Any] else {
       return HookInstallationInspection(
         isInstalled: false,
         helperIsExecutable: bundledHelperIsExecutable,
         configurationPath: hooksURL.path,
         configurationModifiedAt: configurationModifiedAt,
         handlerCommand: preferredCommand,
-        detail: fileManager.fileExists(atPath: hooksURL.path)
+        detail: root == nil || root?[hookGroupKey] != nil
           ? L10n.text("Hook 配置无法读取")
           : L10n.text("尚未安装")
       )
     }
-    let requiredEventNames = Set(DesktopHookEventName.allCases.map(\.rawValue))
     let configuredCommand = configuredOwnedCommand(
       in: hooks,
       commands: commands,
@@ -148,7 +152,8 @@ actor HookInstaller {
       }
       return counts.count != 1 || counts[configuredCommand] != 1
     }
-    let installed = configuredCommand != nil && !hasUnexpectedOwnedHandler
+    let enabled = source != .agy || hooks["enabled"] as? Bool != false
+    let installed = configuredCommand != nil && !hasUnexpectedOwnedHandler && enabled
     let helperRequiresUpdate = configuredCommand.map(helperNeedsUpdate(for:)) ?? false
     return HookInstallationInspection(
       isInstalled: installed,
@@ -189,7 +194,7 @@ actor HookInstaller {
 
     var root = try readRoot()
     var hooks: [String: Any]
-    if let existing = root["hooks"] {
+    if let existing = root[hookGroupKey] {
       guard let dictionary = existing as? [String: Any] else {
         throw HookInstallerError.incompatibleHookShape
       }
@@ -201,9 +206,10 @@ actor HookInstaller {
     let command = handlerCommand(for: installedHelperURL)
     let previouslyOwnedCommands = ownedCommands()
     hooks = removingOwnedCommands(fromAllEvents: hooks, commands: previouslyOwnedCommands)
-    for eventName in DesktopHookEventName.allCases {
+    if source == .agy { hooks.removeValue(forKey: "enabled") }
+    for eventName in requiredEventNames {
       var groups: [[String: Any]]
-      if let existing = hooks[eventName.rawValue] {
+      if let existing = hooks[eventName] {
         guard let array = existing as? [[String: Any]] else {
           throw HookInstallerError.incompatibleHookShape
         }
@@ -211,18 +217,11 @@ actor HookInstaller {
       } else {
         groups = []
       }
-      groups.append([
-        "hooks": [
-          [
-            "type": "command",
-            "command": command,
-            "timeout": 5,
-          ]
-        ]
-      ])
-      hooks[eventName.rawValue] = groups
+      let handler: [String: Any] = ["type": "command", "command": command, "timeout": 5]
+      groups.append(source == .agy ? handler : ["hooks": [handler]])
+      hooks[eventName] = groups
     }
-    root["hooks"] = hooks
+    root[hookGroupKey] = hooks
 
     try backupExistingConfiguration()
     try writeJSONObject(root, to: hooksURL)
@@ -246,16 +245,20 @@ actor HookInstaller {
       return inspect()
     }
     var root = try readRoot()
-    guard var hooks = root["hooks"] as? [String: Any] else {
+    if root[hookGroupKey] == nil {
+      try? fileManager.removeItem(at: receiptURL)
+      return inspect()
+    }
+    guard var hooks = root[hookGroupKey] as? [String: Any] else {
       throw HookInstallerError.incompatibleHookShape
     }
     let commands = ownedCommands()
 
     hooks = removingOwnedCommands(fromAllEvents: hooks, commands: commands)
-    if hooks.isEmpty {
-      root.removeValue(forKey: "hooks")
+    if hooks.isEmpty || (source == .agy && Set(hooks.keys) == ["enabled"]) {
+      root.removeValue(forKey: hookGroupKey)
     } else {
-      root["hooks"] = hooks
+      root[hookGroupKey] = hooks
     }
 
     try backupExistingConfiguration()
@@ -265,9 +268,7 @@ actor HookInstaller {
       try writeJSONObject(root, to: hooksURL)
     }
     try? fileManager.removeItem(at: receiptURL)
-    if installedHelperURL.standardizedFileURL != bundledHelperURL.standardizedFileURL {
-      try? fileManager.removeItem(at: installedHelperURL)
-    }
+    // The installed bridge is shared by all connected agents.
     return inspect()
   }
 
@@ -410,8 +411,8 @@ actor HookInstaller {
     commands: Set<String>,
     preferredCommand: String
   ) -> String? {
-    let perEventCounts = DesktopHookEventName.allCases.map { eventName in
-      ownedCommandCounts(in: hooks[eventName.rawValue], commands: commands)
+    let perEventCounts = requiredEventNames.map { eventName in
+      ownedCommandCounts(in: hooks[eventName], commands: commands)
     }
     guard let firstCounts = perEventCounts.first else { return nil }
     var candidates = Set(
@@ -434,17 +435,10 @@ actor HookInstaller {
   ) -> [String: Int] {
     guard let groups = value as? [[String: Any]] else { return [:] }
     var counts: [String: Int] = [:]
-    for group in groups {
-      guard let handlers = group["hooks"] as? [[String: Any]] else { continue }
-      for handler in handlers {
-        guard
-          let command = handler["command"] as? String,
-          commands.contains(command)
-        else {
-          continue
-        }
-        counts[command, default: 0] += 1
-      }
+    let handlers = source == .agy ? groups : groups.flatMap { $0["hooks"] as? [[String: Any]] ?? [] }
+    for handler in handlers {
+      guard let command = handler["command"] as? String, commands.contains(command) else { continue }
+      counts[command, default: 0] += 1
     }
     return counts
   }
@@ -513,7 +507,10 @@ actor HookInstaller {
     from groups: [[String: Any]],
     commands: Set<String>
   ) -> [[String: Any]] {
-    groups.compactMap { group in
+    if source == .agy {
+      return groups.filter { !commands.contains($0["command"] as? String ?? "") }
+    }
+    return groups.compactMap { group in
       guard var handlers = group["hooks"] as? [[String: Any]] else { return group }
       handlers.removeAll { handler in
         guard let command = handler["command"] as? String else { return false }
@@ -533,6 +530,7 @@ actor HookInstaller {
     var updatedHooks = hooks
     for (eventName, value) in hooks {
       guard let groups = value as? [[String: Any]] else { continue }
+      guard !groups.isEmpty else { continue }
       let updatedGroups = removingOwnedCommands(from: groups, commands: commands)
       if updatedGroups.isEmpty {
         updatedHooks.removeValue(forKey: eventName)

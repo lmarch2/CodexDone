@@ -231,6 +231,8 @@ if
 
 if source == .codex, rawEventName == DesktopHookEventName.stop.rawValue {
   FileHandle.standardOutput.write(Data(#"{"continue":true}"#.utf8))
+} else if source == .agy {
+  FileHandle.standardOutput.write(Data("{}".utf8))
 }
 
 exit(EXIT_SUCCESS)

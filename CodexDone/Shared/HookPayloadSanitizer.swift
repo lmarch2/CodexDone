@@ -26,11 +26,12 @@ enum HookPayloadSanitizer {
     }
     guard
       let object = try? JSONSerialization.jsonObject(with: data),
-      let dictionary = object as? [String: Any]
+      let payload = object as? [String: Any]
     else {
       throw HookPayloadSanitizationError.malformedJSON
     }
 
+    let dictionary = source == .agy ? try normalizedAgyPayload(payload) : payload
     guard
       let rawEventName = boundedString(dictionary["hook_event_name"], maximumLength: 64),
       let eventName = DesktopHookEventName(rawValue: rawEventName)
@@ -85,6 +86,28 @@ enum HookPayloadSanitizer {
       receivedAt: receivedAt,
       terminalSessionID: normalizedTerminalSessionID(terminalSessionID)
     )
+  }
+
+  private static func normalizedAgyPayload(_ payload: [String: Any]) throws -> [String: Any] {
+    let conversationID = payload["conversationId"] as? String
+    if let rootID = payload["rootConversationId"] as? String, rootID != conversationID {
+      throw HookPayloadSanitizationError.unsupportedEvent
+    }
+
+    let name: DesktopHookEventName
+    switch payload["hookEventName"] as? String {
+    case "PreInvocation" where payload["invocationNum"] as? Int == 0:
+      name = .userPromptSubmit
+    case "Stop" where payload["fullyIdle"] as? Bool == true:
+      name = .stop
+    default:
+      throw HookPayloadSanitizationError.unsupportedEvent
+    }
+    var fields: [String: Any] = ["hook_event_name": name.rawValue]
+    fields["session_id"] = conversationID
+    fields["prompt"] = payload["lastUserInput"]
+    fields["cwd"] = payload["cwd"]
+    return fields
   }
 
   static func normalizedTerminalSessionID(_ value: String?) -> String? {
